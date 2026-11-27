@@ -6,6 +6,8 @@ import { createStore } from './store.mjs';
 import { isMaskedPhone, maskFallbackName, publicContact, publicConversation, publicMessage } from './privacy.mjs';
 import { createAIService } from './ai.mjs';
 import { createAIController } from './ai-controller.mjs';
+import { getPricingSettings, savePricingSettings } from './pricing.mjs';
+import { createQuoteEngine } from './quote.mjs';
 import { createMediaCache, mediaTypes, streamMedia } from './media.mjs';
 import { isPendingContent } from './message-types.mjs';
 import { createTranslationService, normalizeTranslationLanguage } from './translation.mjs';
@@ -191,7 +193,8 @@ export function createApplication({ dataDir, channel, publicDir, allowedHosts = 
     }
     finally { sendConfirmations.delete(pending.id); if (clientId && sendRequests.get(clientId) === completion) sendRequests.delete(clientId); }
   };
-  const aiControl = createAIController({ store, service: ai, send: sendMessage, broadcast, debounceMs: aiDebounceMs, isReady: () => !closed && channelStatus().state === 'ready' && !channelStatus().accountMismatch, accountKey: () => rawStatus().accountId || '' });
+  const quoteEngine = createQuoteEngine({ store, fetchImpl: aiFetch || globalThis.fetch, downloadMedia: async (externalId, chatId) => channel.downloadMedia(externalId, chatId) });
+  const aiControl = createAIController({ store, service: ai, send: sendMessage, broadcast, debounceMs: aiDebounceMs, quoteEngine, isReady: () => !closed && channelStatus().state === 'ready' && !channelStatus().accountMismatch, accountKey: () => rawStatus().accountId || '' });
   const translatedSends = new Map(), preparingSends = new Set();
   async function sendTranslatedReply(conv, originalText, user, clientId, explicitTarget, signal, authorized) {
     const existing = store.messageByClientId(clientId);
@@ -482,6 +485,11 @@ export function createApplication({ dataDir, channel, publicDir, allowedHosts = 
           admin();
           if (request.method === 'GET') { respond(200, ai.getSettings()); return; }
           only('PUT'); const settings = ai.saveSettings(await body()); aiControl.reset(); broadcast(); respond(200, settings); return;
+        }
+        if (path === '/api/pricing/settings') {
+          admin();
+          if (request.method === 'GET') { respond(200, getPricingSettings(store)); return; }
+          only('PUT'); const settings = savePricingSettings(store, await body()); broadcast(); respond(200, settings); return;
         }
         if (path === '/api/translation/google' || path === '/api/translation/google/test') {
           admin();
